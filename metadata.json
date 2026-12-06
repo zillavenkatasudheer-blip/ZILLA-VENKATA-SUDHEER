@@ -1,0 +1,6 @@
+{
+  "name": "ZILLA CAMPUS",
+  "description": "Collaborative campus hub for study groups, peer learning, notes, and AI tutoring.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

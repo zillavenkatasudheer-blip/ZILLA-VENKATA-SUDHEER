@@ -1,0 +1,193 @@
+@import "tailwindcss";
+
+/* ==================== THEME SYSTEM (DARK & LIGHT / WHITE THEME) ==================== */
+:root {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Base surfaces in Light Theme (White Theme) */
+[data-theme="light"] body,
+[data-theme="light"] .bg-slate-950 {
+  background-color: #f8fafc !important;
+  color: #0f172a;
+}
+
+[data-theme="light"] .bg-slate-950\/95,
+[data-theme="light"] .bg-slate-950\/85,
+[data-theme="light"] .bg-slate-950\/80 {
+  background-color: rgba(248, 250, 252, 0.92) !important;
+}
+
+[data-theme="light"] .bg-slate-900 {
+  background-color: #ffffff !important;
+}
+
+[data-theme="light"] .bg-slate-900\/90,
+[data-theme="light"] .bg-slate-900\/80,
+[data-theme="light"] .bg-slate-900\/60 {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+}
+
+[data-theme="light"] .bg-slate-800 {
+  background-color: #f1f5f9 !important;
+}
+
+[data-theme="light"] .bg-slate-800\/50 {
+  background-color: rgba(241, 245, 249, 0.75) !important;
+}
+
+[data-theme="light"] .hover\:bg-slate-700:hover,
+[data-theme="light"] .hover\:bg-slate-800:hover {
+  background-color: #e2e8f0 !important;
+}
+
+/* Borders */
+[data-theme="light"] .border-slate-800,
+[data-theme="light"] .border-slate-800\/80,
+[data-theme="light"] .border-slate-700,
+[data-theme="light"] .border-slate-700\/60 {
+  border-color: #cbd5e1 !important;
+}
+
+/* Text colors (preserving white text on solid accent/gradient buttons & badges) */
+[data-theme="light"] .text-slate-100 {
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .text-slate-200 {
+  color: #1e293b !important;
+}
+
+[data-theme="light"] .text-slate-300 {
+  color: #334155 !important;
+}
+
+[data-theme="light"] .text-slate-400 {
+  color: #475569 !important;
+}
+
+[data-theme="light"] .text-slate-500 {
+  color: #64748b !important;
+}
+
+[data-theme="light"] .placeholder-slate-600::placeholder,
+[data-theme="light"] .placeholder-slate-500::placeholder,
+[data-theme="light"] .placeholder-slate-400::placeholder {
+  color: #94a3b8 !important;
+}
+
+[data-theme="light"] h1.text-white,
+[data-theme="light"] h2.text-white,
+[data-theme="light"] h3.text-white,
+[data-theme="light"] h4.text-white,
+[data-theme="light"] p.text-white,
+[data-theme="light"] span.text-white,
+[data-theme="light"] div.text-white {
+  color: #0f172a;
+}
+
+/* Keep white text crisp inside solid colored buttons, badges, sent bubbles, and overlays */
+[data-theme="light"] [class*="bg-indigo-600"],
+[data-theme="light"] [class*="bg-purple-600"],
+[data-theme="light"] [class*="bg-emerald-600"],
+[data-theme="light"] [class*="bg-red-600"],
+[data-theme="light"] [class*="bg-pink-600"],
+[data-theme="light"] [class*="bg-gradient-to-"] {
+  color: #ffffff;
+}
+
+[data-theme="light"] [class*="bg-indigo-600"] .text-white,
+[data-theme="light"] [class*="bg-purple-600"] .text-white,
+[data-theme="light"] [class*="bg-emerald-600"] .text-white,
+[data-theme="light"] [class*="bg-red-600"] .text-white,
+[data-theme="light"] [class*="bg-pink-600"] .text-white,
+[data-theme="light"] [class*="bg-gradient-to-"] .text-white,
+[data-theme="light"] .bg-\[\#005c4b\],
+[data-theme="light"] .bg-\[\#005c4b\] .text-white {
+  color: #ffffff !important;
+}
+
+[data-theme="light"] [class*="bg-indigo-600\/"],
+[data-theme="light"] [class*="bg-purple-600\/"],
+[data-theme="light"] [class*="bg-emerald-600\/"],
+[data-theme="light"] [class*="bg-red-600\/"],
+[data-theme="light"] [class*="bg-pink-600\/"] {
+  color: inherit;
+}
+
+/* Brand gradient headings legible in Light Mode */
+[data-theme="light"] .bg-clip-text.text-transparent {
+  background-image: linear-gradient(to right, #312e81, #4f46e5, #7e22ce) !important;
+}
+
+/* Accent text contrast in Light Mode */
+[data-theme="light"] .text-indigo-300,
+[data-theme="light"] .text-indigo-400 {
+  color: #4338ca !important;
+}
+
+[data-theme="light"] .text-purple-300,
+[data-theme="light"] .text-purple-400 {
+  color: #7e22ce !important;
+}
+
+[data-theme="light"] .text-emerald-300,
+[data-theme="light"] .text-emerald-400 {
+  color: #047857 !important;
+}
+
+[data-theme="light"] .text-amber-300,
+[data-theme="light"] .text-amber-400 {
+  color: #b45309 !important;
+}
+
+[data-theme="light"] .text-red-400 {
+  color: #dc2626 !important;
+}
+
+[data-theme="light"] .text-pink-300,
+[data-theme="light"] .text-pink-400 {
+  color: #be185d !important;
+}
+
+/* WhatsApp-style Chat surfaces in Light Theme */
+[data-theme="light"] .bg-\[\#0b141a\] {
+  background-color: #efeae2 !important;
+  background-image: radial-gradient(#d5cec4 1px, transparent 1px) !important;
+}
+
+[data-theme="light"] .bg-\[\#111b21\] {
+  background-color: #f8fafc !important;
+}
+
+[data-theme="light"] .bg-\[\#202c33\] {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .bg-\[\#2a3942\] {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .bg-\[\#005c4b\] {
+  background-color: #0f766e !important;
+  color: #ffffff !important;
+}
+
+/* Buttons styled with bg-slate-800 text-white need dark text in Light Theme */
+[data-theme="light"] button.bg-slate-800.text-white,
+[data-theme="light"] button.bg-slate-800 {
+  color: #1e293b !important;
+}
+
+/* Inputs & Selects in Light Theme */
+[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]),
+[data-theme="light"] select,
+[data-theme="light"] textarea {
+  color: #0f172a !important;
+}

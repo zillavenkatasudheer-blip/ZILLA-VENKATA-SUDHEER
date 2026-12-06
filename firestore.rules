@@ -1,0 +1,712 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== CORE SECURITY PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Supports UID-based member docs and legacy name-keyed member docs without locking out existing groups
+    function isValidMemberId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\- ]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string && code.matches('^[0-9]{6}$');
+    }
+
+    function isPlatformAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'zillavenkatasudheer@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function groupExists(groupId) {
+      return exists(/databases/$(database)/documents/groups/$(groupId));
+    }
+
+    function groupDoc(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId));
+    }
+
+    function isGroupHost(groupId) {
+      return isSignedIn()
+        && groupExists(groupId)
+        && groupDoc(groupId).data.hostUid == request.auth.uid;
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+        || isGroupHost(groupId)
+        || isPlatformAdmin()
+      );
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+    function isValidUserWrite(data) {
+      return data.keys().hasOnly([
+          'fullName', 'email', 'rollNumber', 'branch', 'section',
+          'photoUrl', 'language', 'preferences', 'createdAt'
+        ])
+        && (!('fullName' in data) || (data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 180))
+        && (!('rollNumber' in data) || (data.rollNumber is string && data.rollNumber.size() <= 32))
+        && (!('branch' in data) || (data.branch is string && data.branch.size() <= 40))
+        && (!('section' in data) || (data.section is string && data.section.size() <= 20))
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000))
+        && (!('language' in data) || (data.language is string && data.language in ['English', 'Telugu']))
+        && (!('preferences' in data) || (data.preferences is map && data.preferences.size() <= 20))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidGroupFields(data) {
+      return data.keys().hasAll(['name', 'branch', 'host', 'hostUid', 'joinCode'])
+        && data.keys().hasOnly([
+          'name', 'description', 'branch', 'host', 'hostUid', 'joinCode',
+          'timetablePhotoUrl', 'timetableUploader', 'timetableDate', 'createdAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 40
+        && data.host is string && data.host.size() >= 1 && data.host.size() <= 120
+        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && isValidJoinCode(data.joinCode)
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('timetablePhotoUrl' in data) || (data.timetablePhotoUrl is string && data.timetablePhotoUrl.size() <= 950000))
+        && (!('timetableUploader' in data) || (data.timetableUploader is string && data.timetableUploader.size() <= 120))
+        && (!('timetableDate' in data) || (data.timetableDate is string && data.timetableDate.size() <= 64))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidGroupCreate(data) {
+      return isValidGroupFields(data) && data.hostUid == request.auth.uid;
+    }
+
+    function isValidGroupInviteWrite(data, joinCode) {
+      return isValidJoinCode(joinCode)
+        && data.keys().hasAll(['groupId', 'name', 'branch', 'hostUid'])
+        && data.keys().hasOnly(['groupId', 'name', 'branch', 'hostUid', 'createdAt'])
+        && isValidId(data.groupId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 40
+        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidMemberWrite(data) {
+      return data.keys().hasAll(['fullName', 'rollNumber', 'branch', 'uid'])
+        && data.keys().hasOnly([
+          'fullName', 'rollNumber', 'branch', 'uid', 'section', 'email',
+          'photoUrl', 'role', 'status', 'lastSeen', 'joinedAt', 'joinCode'
+        ])
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.rollNumber is string && data.rollNumber.size() >= 1 && data.rollNumber.size() <= 32
+        && data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 40
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && (!('role' in data) || (data.role is string && data.role in ['host', 'admin', 'member']))
+        && (!('status' in data) || (data.status is string && data.status in ['online', 'offline', 'busy']))
+        && (!('lastSeen' in data) || (data.lastSeen is string && data.lastSeen.size() <= 64))
+        && (!('joinedAt' in data) || (data.joinedAt is string && data.joinedAt.size() <= 64))
+        && (!('section' in data) || (data.section is string && data.section.size() <= 20))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 180))
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000))
+        && (!('joinCode' in data) || isValidJoinCode(data.joinCode));
+    }
+
+    function isValidMessageFields(data) {
+      return data.keys().hasAll(['sender', 'text', 'timestamp'])
+        && data.keys().hasOnly([
+          'sender', 'senderUid', 'text', 'timestamp', 'createdAtMs', 'type',
+          'mediaUrl', 'fileName', 'replyTo', 'reactions', 'isStarred',
+          'isPinned', 'isEdited', 'isForwarded', 'readBy', 'poll', 'audioDuration'
+        ])
+        && data.sender is string && data.sender.size() >= 1 && data.sender.size() <= 120
+        && (!('senderUid' in data) || (data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128))
+        && data.text is string && data.text.size() <= 4000
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && (!('createdAtMs' in data) || data.createdAtMs is number)
+        && (!('type' in data) || (data.type is string && data.type in ['text', 'image', 'video', 'document', 'audio', 'poll']))
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 950000))
+        && (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 255))
+        && (!('audioDuration' in data) || (data.audioDuration is string && data.audioDuration.size() <= 32))
+        && (!('replyTo' in data) || data.replyTo == null || (data.replyTo is map && data.replyTo.keys().hasOnly(['id', 'sender', 'text'])))
+        && (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 30))
+        && (!('isStarred' in data) || data.isStarred is bool)
+        && (!('isPinned' in data) || data.isPinned is bool)
+        && (!('isEdited' in data) || data.isEdited is bool)
+        && (!('isForwarded' in data) || data.isForwarded is bool)
+        && (!('readBy' in data) || (data.readBy is list && data.readBy.size() <= 200))
+        && (!('poll' in data) || (
+          data.poll is map
+          && data.poll.keys().hasAll(['id', 'question', 'options', 'createdBy', 'isMultipleChoice', 'isClosed'])
+          && data.poll.keys().hasOnly(['id', 'question', 'options', 'createdBy', 'createdAt', 'isMultipleChoice', 'isClosed'])
+          && data.poll.id is string && data.poll.id.size() <= 64
+          && data.poll.question is string && data.poll.question.size() >= 1 && data.poll.question.size() <= 300
+          && data.poll.createdBy is string && data.poll.createdBy.size() <= 120
+          && data.poll.isMultipleChoice is bool
+          && data.poll.isClosed is bool
+          && data.poll.options is list && data.poll.options.size() >= 2 && data.poll.options.size() <= 10
+        ));
+    }
+
+    function isValidMessageCreate(data) {
+      return isValidMessageFields(data)
+        && 'senderUid' in data
+        && data.senderUid == request.auth.uid;
+    }
+
+    function isValidPollVoteUpdate(newData, oldData) {
+      return 'type' in oldData && oldData.type == 'poll'
+        && 'poll' in oldData && 'poll' in newData
+        && oldData.poll.isClosed == false
+        && newData.poll.id == oldData.poll.id
+        && newData.poll.question == oldData.poll.question
+        && newData.poll.createdBy == oldData.poll.createdBy
+        && newData.poll.isMultipleChoice == oldData.poll.isMultipleChoice
+        && newData.poll.isClosed == oldData.poll.isClosed
+        && newData.poll.options.size() == oldData.poll.options.size()
+        && newData.poll.options[0].id == oldData.poll.options[0].id
+        && newData.poll.options[0].text == oldData.poll.options[0].text
+        && newData.poll.options[1].id == oldData.poll.options[1].id
+        && newData.poll.options[1].text == oldData.poll.options[1].text;
+    }
+
+    function isValidFileFields(data) {
+      return data.keys().hasAll(['title', 'subject', 'fileName', 'uploader', 'fileUrl'])
+        && data.keys().hasOnly([
+          'title', 'subject', 'description', 'fileName', 'fileType',
+          'fileSize', 'mimeType', 'storagePath', 'fileUrl',
+          'uploader', 'uploaderUid', 'date'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255
+        && (!('fileType' in data) || (data.fileType is string && data.fileType.size() <= 40))
+        && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0))
+        && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 120))
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 500))
+        && data.fileUrl is string && data.fileUrl.size() <= 950000
+        && data.uploader is string && data.uploader.size() >= 1 && data.uploader.size() <= 120
+        && (!('uploaderUid' in data) || (data.uploaderUid is string && data.uploaderUid.size() >= 1 && data.uploaderUid.size() <= 128))
+        && (!('date' in data) || (data.date is string && data.date.size() <= 64));
+    }
+
+    function isValidDeadlineWrite(data) {
+      return data.keys().hasAll(['title', 'subject', 'dueDate', 'status'])
+        && data.keys().hasOnly(['title', 'subject', 'dueDate', 'status'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120
+        && data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 64
+        && data.status is string && data.status in ['pending', 'completed', 'overdue'];
+    }
+
+    function isValidNotificationCreate(data) {
+      return data.keys().hasAll(['title', 'description', 'read'])
+        && data.keys().hasOnly(['title', 'description', 'time', 'read', 'type'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.description is string && data.description.size() <= 1000
+        && data.read is bool
+        && (!('time' in data) || (data.time is string && data.time.size() <= 64))
+        && (!('type' in data) || (data.type is string && data.type.size() <= 40));
+    }
+
+    function isValidCallCreate(data, groupId) {
+      return data.keys().hasAll(['groupId', 'type', 'callerUid', 'callerName', 'status', 'offer', 'createdAt', 'createdAtMs'])
+        && data.keys().hasOnly([
+          'groupId', 'type', 'callerUid', 'callerName', 'callerRollNumber',
+          'callerBranch', 'status', 'rejectedBy', 'offer', 'createdAt',
+          'createdAtMs', 'expiresAt'
+        ])
+        && data.groupId == groupId
+        && data.type is string && data.type in ['voice', 'video']
+        && data.callerUid == request.auth.uid
+        && data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 120
+        && (!('callerRollNumber' in data) || (data.callerRollNumber is string && data.callerRollNumber.size() <= 32))
+        && (!('callerBranch' in data) || (data.callerBranch is string && data.callerBranch.size() <= 40))
+        && data.status == 'ringing'
+        && (!('rejectedBy' in data) || (data.rejectedBy is list && data.rejectedBy.size() <= 100))
+        && data.offer is map && data.offer.keys().hasOnly(['type', 'sdp'])
+        && data.offer.sdp is string && data.offer.sdp.size() <= 50000
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.createdAtMs is number
+        && (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 64));
+    }
+
+    function isValidCallUpdate(newData, oldData, groupId) {
+      return oldData.status in ['ringing', 'accepted']
+        && newData.groupId == oldData.groupId
+        && newData.callerUid == oldData.callerUid
+        && newData.type == oldData.type
+        && newData.offer == oldData.offer
+        && (
+          // Action 1: Callee accepts ringing call
+          (
+            oldData.status == 'ringing'
+            && !('calleeUid' in oldData)
+            && newData.diff(oldData).affectedKeys().hasOnly(['answer', 'calleeUid', 'calleeName', 'status', 'acceptedAt'])
+            && newData.status == 'accepted'
+            && newData.calleeUid == request.auth.uid
+            && newData.calleeName is string && newData.calleeName.size() >= 1 && newData.calleeName.size() <= 120
+            && newData.answer is map && newData.answer.keys().hasOnly(['type', 'sdp'])
+            && newData.answer.sdp is string && newData.answer.sdp.size() <= 50000
+          )
+          // Action 2: Group member rejects ringing call
+          || (
+            oldData.status == 'ringing'
+            && newData.rejectedBy is list && newData.rejectedBy.size() <= 100
+            && (
+              newData.diff(oldData).affectedKeys().hasOnly(['rejectedBy'])
+              || (newData.diff(oldData).affectedKeys().hasOnly(['rejectedBy', 'status', 'endedAt']) && newData.status == 'rejected')
+            )
+          )
+          // Action 3: Caller marks unanswered call missed after timeout
+          || (
+            oldData.status == 'ringing'
+            && oldData.callerUid == request.auth.uid
+            && newData.diff(oldData).affectedKeys().hasOnly(['status', 'endedAt'])
+            && newData.status == 'missed'
+          )
+          // Action 4: Caller, callee, host, or platform admin ends active/ringing call
+          || (
+            (
+              oldData.callerUid == request.auth.uid
+              || ('calleeUid' in oldData && oldData.calleeUid == request.auth.uid)
+              || isGroupHost(groupId)
+              || isPlatformAdmin()
+            )
+            && newData.diff(oldData).affectedKeys().hasOnly(['status', 'endedAt'])
+            && newData.status == 'ended'
+          )
+        );
+    }
+
+    function isValidResultWrite(data, studentUid) {
+      return data.keys().hasAll(['studentUid', 'semester', 'sgpa', 'cgpa'])
+        && data.studentUid == studentUid
+        && data.semester is string && data.semester.size() >= 1 && data.semester.size() <= 40
+        && data.sgpa is number && data.sgpa >= 0 && data.sgpa <= 10
+        && data.cgpa is number && data.cgpa >= 0 && data.cgpa <= 10;
+    }
+
+    // Startup connectivity check (read-only)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // ==================== USER PROFILES (STRICT PII ISOLATION) ====================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isPlatformAdmin());
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserWrite(incoming());
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserWrite(incoming())
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt);
+      allow delete: if isPlatformAdmin();
+    }
+
+    // ==================== EXACT-CODE GROUP INVITE LOOKUP ====================
+    // Prevents unrestricted listing of /groups while preserving 6-digit invite joining
+    match /groupInvites/{joinCode} {
+      allow get: if isSignedIn() && isValidJoinCode(joinCode);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidGroupInviteWrite(incoming(), joinCode)
+        && incoming().hostUid == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidGroupInviteWrite(incoming(), joinCode)
+        && (existing().hostUid == request.auth.uid || isPlatformAdmin())
+        && incoming().groupId == existing().groupId
+        && incoming().hostUid == existing().hostUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'branch']);
+      allow delete: if isSignedIn()
+        && isValidJoinCode(joinCode)
+        && (existing().hostUid == request.auth.uid || isPlatformAdmin());
+    }
+
+    // ==================== STUDY GROUPS ====================
+    match /groups/{groupId} {
+      // Only current group members/host/admin can read group details & joinCode
+      allow get: if isSignedIn() && isValidId(groupId) && isGroupMember(groupId);
+      // Prevent unrestricted listing of all groups; hosts may only list their own hosted groups
+      allow list: if isSignedIn() && (existing().hostUid == request.auth.uid || isPlatformAdmin());
+      allow create: if isSignedIn() && isValidId(groupId) && isValidGroupCreate(incoming());
+      allow update: if isSignedIn()
+        && isValidId(groupId)
+        && isValidGroupFields(incoming())
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (
+          // Tier 1: Only group host (or platform admin) can change protected group metadata, ownership, or joinCode
+          (
+            (isGroupHost(groupId) || isPlatformAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'branch', 'host', 'hostUid', 'joinCode',
+              'timetablePhotoUrl', 'timetableUploader', 'timetableDate'
+            ])
+            // Ownership transfer (if hostUid changes) requires the new host to already be a member of this group
+            && (
+              incoming().hostUid == existing().hostUid
+              || exists(/databases/$(database)/documents/groups/$(groupId)/members/$(incoming().hostUid))
+            )
+          )
+          // Tier 2: Ordinary group member can ONLY update shared timetable fields (never hostUid, joinCode, name, branch, or host)
+          || (
+            isGroupMember(groupId)
+            && incoming().hostUid == existing().hostUid
+            && incoming().joinCode == existing().joinCode
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'timetablePhotoUrl', 'timetableUploader', 'timetableDate'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(groupId) && (isGroupHost(groupId) || isPlatformAdmin());
+
+      // Group Members & Student Directory
+      match /members/{memberId} {
+        allow get: if isSignedIn()
+          && isValidId(groupId)
+          && isValidMemberId(memberId)
+          && (isGroupMember(groupId) || memberId == request.auth.uid);
+        allow list: if isSignedIn() && (isGroupMember(groupId) || existing().uid == request.auth.uid);
+        allow create: if isSignedIn()
+          && isValidId(groupId)
+          && isValidMemberId(memberId)
+          && isValidMemberWrite(incoming())
+          && groupExists(groupId)
+          && (
+            // Host creating their own initial host member record
+            (
+              memberId == request.auth.uid
+              && incoming().uid == request.auth.uid
+              && isGroupHost(groupId)
+              && (!('role' in incoming()) || incoming().role == 'host')
+            )
+            // Student self-joining with the valid 6-digit group joinCode (cannot self-assign host/admin)
+            || (
+              memberId == request.auth.uid
+              && incoming().uid == request.auth.uid
+              && incoming().role == 'member'
+              && 'joinCode' in incoming()
+              && incoming().joinCode == groupDoc(groupId).data.joinCode
+            )
+            // Host or platform admin adding a member
+            || isGroupHost(groupId)
+            || isPlatformAdmin()
+          );
+        allow update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidMemberId(memberId)
+          && isValidMemberWrite(incoming())
+          && incoming().uid == existing().uid
+          && (
+            // Member updating their own profile fields (cannot escalate role or modify uid/joinedAt)
+            (
+              (memberId == request.auth.uid || existing().uid == request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'fullName', 'rollNumber', 'branch', 'section', 'photoUrl', 'status', 'lastSeen'
+              ])
+            )
+            // Host or platform admin updating member record/role
+            || (
+              (isGroupHost(groupId) || isPlatformAdmin())
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'fullName', 'rollNumber', 'branch', 'section', 'photoUrl', 'status', 'lastSeen', 'role'
+              ])
+              && (!('role' in incoming()) || incoming().role in ['member', 'admin'] || existing().uid == groupDoc(groupId).data.hostUid)
+            )
+          );
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidMemberId(memberId)
+          && (isGroupHost(groupId) || memberId == request.auth.uid || isPlatformAdmin());
+      }
+
+      // Real-Time Group Chat Messages & Polls
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && isValidMessageCreate(incoming())
+          && isGroupMember(groupId);
+        allow update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && isValidMessageFields(incoming())
+          && isGroupMember(groupId)
+          // Immutable core author/metadata fields
+          && incoming().sender == existing().sender
+          && incoming().timestamp == existing().timestamp
+          && (!('senderUid' in existing()) || incoming().senderUid == existing().senderUid)
+          && (!('type' in existing()) || incoming().type == existing().type)
+          && (
+            // Action 1: Author editing own message content
+            (
+              'senderUid' in existing()
+              && existing().senderUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited'])
+            )
+            // Action 2: Group member toggling emoji reactions only
+            || incoming().diff(existing()).affectedKeys().hasOnly(['reactions'])
+            // Action 3: Group member voting on an open poll without altering poll metadata
+            || (
+              incoming().diff(existing()).affectedKeys().hasOnly(['poll'])
+              && isValidPollVoteUpdate(incoming(), existing())
+            )
+            // Action 4: Group member toggling pin/star flags without modifying content
+            || incoming().diff(existing()).affectedKeys().hasOnly(['isPinned'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['isStarred'])
+            // Action 5: Host or platform admin closing a poll without modifying message text
+            || (
+              (isGroupHost(groupId) || isPlatformAdmin())
+              && 'type' in existing() && existing().type == 'poll'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['poll'])
+              && incoming().poll.id == existing().poll.id
+              && incoming().poll.question == existing().poll.question
+              && incoming().poll.options == existing().poll.options
+              && incoming().poll.isClosed is bool
+            )
+          );
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(messageId)
+          && isGroupMember(groupId)
+          && (
+            ('senderUid' in existing() && existing().senderUid == request.auth.uid)
+            || isGroupHost(groupId)
+            || isPlatformAdmin()
+          );
+      }
+
+      // Live Typing Indicators (strictly scoped to own UID)
+      match /typing/{typingUid} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create, update, delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(typingUid)
+          && isGroupMember(groupId)
+          && request.auth.uid == typingUid;
+      }
+
+      // Group Announcements (Host / Admin only write)
+      match /announcements/{announcementId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create, update, delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(announcementId)
+          && (isGroupHost(groupId) || isPlatformAdmin());
+      }
+
+      // Shared Study Files & Notes
+      match /files/{fileId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(fileId)
+          && isValidFileFields(incoming())
+          && 'uploaderUid' in incoming()
+          && incoming().uploaderUid == request.auth.uid
+          && isGroupMember(groupId);
+        allow update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(fileId)
+          && isValidFileFields(incoming())
+          && isGroupMember(groupId)
+          && (!('uploaderUid' in existing()) || incoming().uploaderUid == existing().uploaderUid)
+          && (
+            ('uploaderUid' in existing() && existing().uploaderUid == request.auth.uid)
+            || isGroupHost(groupId)
+            || isPlatformAdmin()
+          );
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(fileId)
+          && isGroupMember(groupId)
+          && (
+            ('uploaderUid' in existing() && existing().uploaderUid == request.auth.uid)
+            || isGroupHost(groupId)
+            || isPlatformAdmin()
+          );
+      }
+
+      // Due Dates
+      match /deadlines/{deadlineId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(deadlineId)
+          && isValidDeadlineWrite(incoming())
+          && isGroupMember(groupId);
+        allow update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(deadlineId)
+          && isValidDeadlineWrite(incoming())
+          && isGroupMember(groupId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'subject', 'dueDate']);
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(deadlineId)
+          && (isGroupHost(groupId) || isPlatformAdmin());
+      }
+
+      // Notifications
+      match /notifications/{notificationId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(notificationId)
+          && isValidNotificationCreate(incoming())
+          && isGroupMember(groupId);
+        allow update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(notificationId)
+          && isGroupMember(groupId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          && incoming().read is bool;
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(notificationId)
+          && (isGroupHost(groupId) || isPlatformAdmin());
+      }
+
+      // In-App WebRTC Signaling Sessions & ICE Candidates
+      match /calls/{callId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(callId)
+          && isValidCallCreate(incoming(), groupId)
+          && isGroupMember(groupId);
+        allow update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(callId)
+          && isGroupMember(groupId)
+          && (isValidCallUpdate(incoming(), existing(), groupId) || isPlatformAdmin());
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(callId)
+          && (existing().callerUid == request.auth.uid || isGroupHost(groupId) || isPlatformAdmin());
+
+        match /offerCandidates/{candidateId} {
+          allow read: if isSignedIn() && isGroupMember(groupId);
+          allow create: if isSignedIn() && isValidId(groupId) && isValidId(callId) && isValidId(candidateId) && isGroupMember(groupId);
+          allow delete: if isSignedIn() && isValidId(groupId) && isValidId(callId) && (isGroupHost(groupId) || isPlatformAdmin());
+        }
+        match /answerCandidates/{candidateId} {
+          allow read: if isSignedIn() && isGroupMember(groupId);
+          allow create: if isSignedIn() && isValidId(groupId) && isValidId(callId) && isValidId(candidateId) && isGroupMember(groupId);
+          allow delete: if isSignedIn() && isValidId(groupId) && isValidId(callId) && (isGroupHost(groupId) || isPlatformAdmin());
+        }
+      }
+
+      // Academic Management: Attendance (Host/Admin write, Group read)
+      match /attendance/{recordId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create, update, delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(recordId)
+          && (isGroupHost(groupId) || isPlatformAdmin());
+      }
+
+      // Academic Management: Assignments (Group read, Host/Creator manage)
+      match /assignments/{assignmentId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(assignmentId)
+          && isGroupMember(groupId)
+          && (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid);
+        allow update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(assignmentId)
+          && isGroupMember(groupId)
+          && (
+            isGroupHost(groupId)
+            || isPlatformAdmin()
+            || ('createdByUid' in existing() && existing().createdByUid == request.auth.uid)
+            || incoming().diff(existing()).affectedKeys().hasOnly(['submissions'])
+          );
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(assignmentId)
+          && (isGroupHost(groupId) || ('createdByUid' in existing() && existing().createdByUid == request.auth.uid) || isPlatformAdmin());
+      }
+
+      // Academic Management: Exam Timetable (Host/Admin write, Group read)
+      match /exams/{examId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create, update, delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(examId)
+          && (isGroupHost(groupId) || isPlatformAdmin());
+      }
+
+      // Academic Management: Private Student Results (STRICT per-student isolation)
+      match /results/{studentUid} {
+        allow get: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(studentUid)
+          && isGroupMember(groupId)
+          && (request.auth.uid == studentUid || isGroupHost(groupId) || isPlatformAdmin());
+        allow list: if isSignedIn()
+          && isGroupMember(groupId)
+          && (existing().studentUid == request.auth.uid || isGroupHost(groupId) || isPlatformAdmin());
+        allow create, update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(studentUid)
+          && (isGroupHost(groupId) || isPlatformAdmin())
+          && isValidResultWrite(incoming(), studentUid);
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(studentUid)
+          && (isGroupHost(groupId) || isPlatformAdmin());
+      }
+
+      // College Events Calendar
+      match /events/{eventId} {
+        allow read: if isSignedIn() && isGroupMember(groupId);
+        allow create: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(eventId)
+          && isGroupMember(groupId)
+          && (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid);
+        allow update: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(eventId)
+          && isGroupMember(groupId)
+          && (
+            isGroupHost(groupId)
+            || isPlatformAdmin()
+            || ('createdByUid' in existing() && existing().createdByUid == request.auth.uid)
+          );
+        allow delete: if isSignedIn()
+          && isValidId(groupId)
+          && isValidId(eventId)
+          && (isGroupHost(groupId) || ('createdByUid' in existing() && existing().createdByUid == request.auth.uid) || isPlatformAdmin());
+      }
+    }
+  }
+}
